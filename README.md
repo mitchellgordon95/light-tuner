@@ -15,7 +15,7 @@ how many cents flat or sharp you are, and lights up the string it thinks you are
   Tap the locked string again to go back to auto. The scroll **wheel** also walks through
   the strings; a wheel **click** returns to auto.
 - The **speaker** button sounds the current target string.
-- **TUNINGS** picks the instrument and tuning, and nudges the A4 reference (440 Hz by
+- The **list** button picks the instrument and tuning, and nudges the A4 reference (440 Hz by
   default; 441–444 for orchestral pitch, 432 for the curious).
 
 Tunings: guitar standard, drop D, half step down, DADGAD, open G; ukulele standard

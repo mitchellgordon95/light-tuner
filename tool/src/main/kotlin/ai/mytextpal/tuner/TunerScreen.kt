@@ -201,13 +201,17 @@ class TunerViewModel(
         }
     }
 
+    /**
+     * Asks LightOS whether we may use the mic. If LightOS cannot be reached (plain
+     * emulator, no server app) we stay optimistic and let the capture itself tell us.
+     */
     private suspend fun refreshPermission() {
         val granted = checkPermission(Manifest.permission.RECORD_AUDIO).asKotlinResult
             .map { it.permissionResult == LightServiceMethod.GetPermission.Result.Granted }
-            .getOrDefault(false)
+            .getOrDefault(true)
         if (!granted) {
             mic.value = MicState.NEEDS_PERMISSION
-        } else if (mic.value == MicState.NEEDS_PERMISSION || mic.value == MicState.UNKNOWN) {
+        } else if (mic.value == MicState.NEEDS_PERMISSION) {
             mic.value = MicState.UNKNOWN
         }
     }
@@ -223,8 +227,15 @@ class TunerViewModel(
             capture.asFlow()
                 .flowOn(Dispatchers.Default)
                 .catch { cause ->
-                    error.value = cause.message ?: "Microphone failed"
-                    mic.value = MicState.FAILED
+                    val message = cause.message ?: "Microphone failed"
+                    error.value = message
+                    mic.value = if (message.contains("permission", ignoreCase = true)) {
+                        MicState.NEEDS_PERMISSION
+                    } else {
+                        MicState.FAILED
+                    }
+                    // Let the next startListening() build a fresh capture.
+                    captureJob = null
                 }
                 .collect { pcm ->
                     mic.value = MicState.LISTENING
@@ -351,14 +362,14 @@ class TunerScreen(private val sealedActivity: SealedLightActivity) :
                                 permission?.launch()
                                 viewModel.recheckPermission()
                             }),
-                            LightBarButton.Text("TUNINGS", onClick = ::openTunings),
+                            LightBarButton.LightIcon(LightIcons.LIST, onClick = ::openTunings),
                         )
                         else -> listOf(
                             LightBarButton.LightIcon(
                                 LightIcons.SPEAKER,
                                 onClick = if (tuning.strings.isEmpty()) null else ({ viewModel.playReference() }),
                             ),
-                            LightBarButton.Text("TUNINGS", onClick = ::openTunings),
+                            LightBarButton.LightIcon(LightIcons.LIST, onClick = ::openTunings),
                         )
                     },
                 )
@@ -383,8 +394,8 @@ private fun statusLine(mic: MicState, reading: Reading?, tuning: Tuning, locked:
     }
     val mode = when {
         tuning.strings.isEmpty() -> "CHROMATIC"
-        locked != null -> "LOCKED  ·  WHEEL CLICK = AUTO"
-        else -> "AUTO  ·  WHEEL = PICK STRING"
+        locked != null -> "LOCKED"
+        else -> "AUTO"
     }
     return "$head  ·  A4 $a4  ·  $mode"
 }
@@ -401,6 +412,15 @@ private fun NoteReadout(reading: Reading?, tuning: Tuning) {
             align = TextAlign.Center,
             modifier = Modifier.padding(top = 0.5f.gridUnitsAsDp()),
         )
+        if (tuning.strings.isNotEmpty()) {
+            LightText(
+                "Tap a string to lock it and hear it. Wheel: pick, click: auto.",
+                LightTextVariant.Superfine,
+                lighten = true,
+                align = TextAlign.Center,
+                modifier = Modifier.padding(top = 0.25f.gridUnitsAsDp()),
+            )
+        }
         Spacer(Modifier.height(1f.gridUnitsAsDp()))
         CentsMeter(cents = null, inTune = false)
         return
