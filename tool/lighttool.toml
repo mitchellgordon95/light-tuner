@@ -1,0 +1,14 @@
+[tool]
+id = "ai.mytextpal.tuner"
+label = "Tuner"
+versionCode = 1
+versionName = "0.1.0"
+orientation = "portrait"
+permissions = [
+    # Listening to the instrument. On the SDK's allowed list; LightOS asks the
+    # user the first time the tool needs it.
+    "android.permission.RECORD_AUDIO",
+]
+# Real LP3 hardware binds to the LightOS system app.
+# Use "com.thelightphone.sdk.emulator" for the LightOS emulator instead.
+serverPackage = "com.lightos"
