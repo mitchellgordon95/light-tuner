@@ -61,6 +61,8 @@ Tuner then shows up in the toolbox. It asks for microphone access the first time
 ## Known limits
 
 - The SDK has no keep-screen-on API, so the screen will time out as usual while you tune.
-- Very quiet playing may read as silence; the gate is about −48 dBFS on the unprocessed
-  microphone path. If the LP3's mic turns out to be quieter than that, lower
-  `PitchDetector.SILENCE_RMS`.
+- It listens on the regular microphone source. The SDK's "unprocessed" source comes
+  through at about −64 dBFS on the LP3 (effectively silent), so it is not used.
+- Very quiet playing may read as silence; the gate is about −48 dBFS. Lower
+  `PitchDetector.SILENCE_RMS` if that proves too strict. `adb logcat -s Tuner` prints the
+  mic level and the engine's verdict once a second.

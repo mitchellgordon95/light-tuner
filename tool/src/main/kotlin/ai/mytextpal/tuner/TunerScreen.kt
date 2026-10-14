@@ -1,6 +1,7 @@
 package ai.mytextpal.tuner
 
 import android.Manifest
+import android.util.Log
 import android.view.KeyEvent
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -85,6 +86,11 @@ class TunerViewModel(
     private var toneJob: Job? = null
     private val voice: LightAudioVoice by lazy { audio.newVoice(sampleRate = sampleRate) }
     private var loaded = false
+    /**
+     * The regular mic. The LP3's "unprocessed" source comes through at about -64 dBFS, far
+     * too quiet to tune from, so it is only ever a fallback the other way round.
+     */
+    private var source = MicSource.Mic
 
     override fun onScreenShow(screen: SimpleLightScreen<Unit>) {
         viewModelScope.launch {
@@ -102,6 +108,15 @@ class TunerViewModel(
     }
 
     override fun onScreenHide(screen: SimpleLightScreen<Unit>) {
+        stopListening()
+    }
+
+    /**
+     * Home / screen off. LightOS freezes a backgrounded tool rather than finishing it, and
+     * the SDK only calls onScreenHide for in-app navigation, so without this the microphone
+     * stays open (silenced) until the process is finally killed. onScreenShow restarts it.
+     */
+    override fun onAppPause() {
         stopListening()
     }
 
@@ -146,9 +161,11 @@ class TunerViewModel(
         }
     }
 
+    /** Sounds the target string; with nothing targeted yet, the first string. */
     fun playReference(index: Int? = lockedString.value ?: reading.value?.string) {
         val strings = tuning.value.strings
-        val i = index ?: return
+        if (strings.isEmpty()) return
+        val i = index ?: 0
         if (i !in strings.indices) return
         toneJob?.cancel()
         toneJob = viewModelScope.launch {
@@ -156,7 +173,8 @@ class TunerViewModel(
                 ReferenceTone.pcm(sampleRate, Notes.midiToHz(strings[i], a4Hz.value.toDouble()))
             }
             toneString.value = i
-            runCatching { voice.play(pcm) }
+            Log.i(TAG, "reference tone ${Notes.label(strings[i])} ${pcm.size} frames")
+            runCatching { voice.play(pcm) }.onFailure { Log.w(TAG, "tone failed", it) }
             delay(ReferenceTone.DURATION_MS.toLong())
             toneString.value = null
         }
@@ -220,9 +238,13 @@ class TunerViewModel(
         if (captureJob != null) return
         error.value = null
         val capture = audio.newCapture(
-            CaptureConfig(sampleRate = sampleRate, bufferFrames = BUFFER_FRAMES, source = MicSource.Unprocessed),
+            CaptureConfig(sampleRate = sampleRate, bufferFrames = BUFFER_FRAMES, source = source),
         )
+        Log.i(TAG, "capture start rate=$sampleRate frames=$BUFFER_FRAMES source=$source")
         val engine = this.engine
+        var buffers = 0
+        var zeroRun = 0
+        var lastLogNs = 0L
         captureJob = viewModelScope.launch {
             capture.asFlow()
                 .flowOn(Dispatchers.Default)
@@ -239,7 +261,27 @@ class TunerViewModel(
                 }
                 .collect { pcm ->
                     mic.value = MicState.LISTENING
-                    when (val result = withContext(Dispatchers.Default) { engine.feed(pcm) }) {
+                    buffers++
+                    val (peak, rms) = withContext(Dispatchers.Default) { levels(pcm) }
+                    zeroRun = if (peak == 0) zeroRun + 1 else 0
+                    if (zeroRun == ZERO_BUFFERS_BEFORE_FALLBACK && source == MicSource.Mic) {
+                        Log.w(TAG, "Mic source is digital silence; switching to Unprocessed")
+                        source = MicSource.Unprocessed
+                        stopListening()
+                        startListening()
+                        return@collect
+                    }
+                    val result = withContext(Dispatchers.Default) { engine.feed(pcm) }
+                    val now = System.nanoTime()
+                    if (now - lastLogNs > 1_000_000_000L) {
+                        lastLogNs = now
+                        Log.d(TAG, "buf#$buffers n=${pcm.size} peak=$peak rms=${"%.5f".format(rms)} -> " + when (result) {
+                            is TunerEngine.Result.Heard -> "${"%.1f".format(result.reading.hz)} Hz ${Notes.label(result.reading.midi)} ${"%+.0f".format(result.reading.cents)}c clarity=${"%.2f".format(result.reading.clarity)}"
+                            TunerEngine.Result.Silence -> "silence"
+                            TunerEngine.Result.None -> "none"
+                        })
+                    }
+                    when (result) {
                         is TunerEngine.Result.Heard -> {
                             holdJob?.cancel()
                             reading.value = result.reading
@@ -267,7 +309,22 @@ class TunerViewModel(
         if (mic.value == MicState.LISTENING) mic.value = MicState.UNKNOWN
     }
 
+    /** Peak sample (absolute, 16-bit) and RMS as a fraction of full scale. */
+    private fun levels(pcm: ShortArray): Pair<Int, Double> {
+        var peak = 0
+        var sum = 0.0
+        for (v in pcm) {
+            val a = if (v < 0) -v.toInt() else v.toInt()
+            if (a > peak) peak = a
+            sum += v.toDouble() * v
+        }
+        return peak to (if (pcm.isEmpty()) 0.0 else kotlin.math.sqrt(sum / pcm.size) / 32768.0)
+    }
+
     companion object {
+        private const val TAG = "Tuner"
+        /** ~1 s of all-zero buffers before giving up on the unprocessed source. */
+        private const val ZERO_BUFFERS_BEFORE_FALLBACK = 50
         /** LP3 scroll wheel, as LightOS reports it to tools (LightDeviceKeys). */
         const val KEY_WHEEL_UP = 317
         const val KEY_WHEEL_DOWN = 318
