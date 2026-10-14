@@ -37,21 +37,21 @@ class TunerEngine(
     val inputRate: Int,
     private val a4Hz: Double = Notes.DEFAULT_A4_HZ,
 ) {
-    val decimation: Int = (inputRate / TARGET_RATE.toDouble()).toInt().coerceAtLeast(1)
+    val decimation: Int = (inputRate / Config.TARGET_RATE.toDouble()).toInt().coerceAtLeast(1)
     val rate: Int = inputRate / decimation
     val detector = PitchDetector(rate)
 
-    private val lowPass = Biquad.lowPass(inputRate, CUTOFF_HZ)
+    private val lowPass = Biquad.lowPass(inputRate, Config.CUTOFF_HZ)
     private var decimatePhase = 0
 
     private val window = FloatArray(detector.windowSize)
     private var filled = 0
     private var sinceAnalysis = 0
-    private val hopSamples = (rate * HOP_SECONDS).toInt()
+    private val hopSamples = (rate * Config.HOP_SECONDS).toInt()
 
     private val recent = ArrayDeque<Double>()
 
-    var tuning: Tuning = Tunings.UKULELE_STANDARD
+    var tuning: Tuning = Tunings.GUITAR_STANDARD
     /** Locked string index, or null to pick the nearest string automatically. */
     var lockedString: Int? = null
 
@@ -98,23 +98,33 @@ class TunerEngine(
     }
 
     private fun smooth(pitch: Pitch): Reading {
-        // Smooth in the log domain. A jump of more than a semitone means a new note, so
-        // the history is dropped rather than averaged across the change.
+        // Smooth in the log domain with a short median: a single wild frame (an octave
+        // slip, a pick transient) is outvoted, while a real note change wins within three
+        // frames (~120 ms). Clearing the history on a jump looked snappier but let one bad
+        // frame flip the display, which on a guitar's A string meant flapping between
+        // "in tune" and "+1200 cents".
         val midiF = Notes.hzToMidi(pitch.hz, a4Hz)
-        val median = recent.sorted().let { if (it.isEmpty()) midiF else it[it.size / 2] }
-        if (abs(midiF - median) > 0.6) recent.clear()
         recent.addLast(midiF)
-        while (recent.size > MEDIAN_SIZE) recent.removeFirst()
+        while (recent.size > Config.MEDIAN_SIZE) recent.removeFirst()
         val smoothedMidi = recent.sorted()[recent.size / 2]
         val hz = a4Hz * 2.0.pow((smoothedMidi - Notes.A4_MIDI) / 12.0)
         return reading(hz, pitch.clarity)
     }
 
-    private fun reading(hz: Double, clarity: Double): Reading {
-        val string = lockedString?.takeIf { it in tuning.strings.indices }
-            ?: Tunings.nearestString(tuning, hz, a4Hz)
-        val midi = if (string != null) tuning.strings[string] else Notes.nearestMidi(hz, a4Hz)
-        return Reading(hz, midi, Notes.cents(hz, Notes.midiToHz(midi, a4Hz)), string, clarity)
+    private fun reading(hz: Double, clarity: Double): Reading = aim(tuning, lockedString, hz, a4Hz, clarity)
+
+    companion object Aim {
+        /**
+         * What the readout targets. Locked: the chosen string's note, however far off the
+         * sound is. Auto: the nearest semitone, i.e. "tune any note", with a string flagged
+         * only when the note is one of the tuning's open strings.
+         */
+        fun aim(tuning: Tuning, lockedString: Int?, hz: Double, a4Hz: Double, clarity: Double = 1.0): Reading {
+            val locked = lockedString?.takeIf { it in tuning.strings.indices }
+            val midi = if (locked != null) tuning.strings[locked] else Notes.nearestMidi(hz, a4Hz)
+            val string = locked ?: tuning.strings.indexOf(midi).takeIf { it >= 0 }
+            return Reading(hz, midi, Notes.cents(hz, Notes.midiToHz(midi, a4Hz)), string, clarity)
+        }
     }
 
     sealed interface Result {
@@ -123,7 +133,7 @@ class TunerEngine(
         data class Heard(val reading: Reading) : Result
     }
 
-    companion object {
+    object Config {
         const val TARGET_RATE = 16_000
         /** Below the decimated Nyquist (6 kHz) with room for the filter's gentle roll-off. */
         const val CUTOFF_HZ = 2_500.0

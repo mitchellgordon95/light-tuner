@@ -43,7 +43,7 @@ object Tunings {
         CHROMATIC,
     )
 
-    fun byId(id: String?): Tuning = ALL.firstOrNull { it.id == id } ?: UKULELE_STANDARD
+    fun byId(id: String?): Tuning = ALL.firstOrNull { it.id == id } ?: GUITAR_STANDARD
 
     /** Index into [Tuning.strings] of the string whose pitch is closest to [hz]; null for chromatic. */
     fun nearestString(tuning: Tuning, hz: Double, a4Hz: Double): Int? {

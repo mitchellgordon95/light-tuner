@@ -54,18 +54,20 @@ class PitchDetector(
             diff[tau] = if (running == 0.0) 1.0 else diff[tau] * tau / running
         }
 
-        // First lag under the threshold, then follow it down to its local minimum.
-        var tau = minLag
+        // Every integer multiple of the true period is a dip, so classic YIN takes the first
+        // dip under the threshold. That fails on a guitar's low strings through a phone mic:
+        // the mic rolls off the fundamental, the strong second harmonic carves a dip at HALF
+        // the period, and the note reads an octave up (A2 flapping to "A +1200 cents"). The
+        // half-period dip is never as deep as the true one, though. So: find the deepest
+        // dip, then prefer the shortest lag whose dip comes within a small margin of it.
+        var deepest = Double.MAX_VALUE
+        for (t in minLag..maxLag) if (isDip(t) && diff[t] < deepest) deepest = diff[t]
         var chosen = -1
-        while (tau <= maxLag) {
-            if (diff[tau] < threshold) {
-                while (tau + 1 <= maxLag && diff[tau + 1] < diff[tau]) tau++
-                chosen = tau
-                break
+        if (deepest < threshold) {
+            for (t in minLag..maxLag) {
+                if (isDip(t) && diff[t] <= deepest + OCTAVE_MARGIN) { chosen = t; break }
             }
-            tau++
-        }
-        if (chosen < 0) {
+        } else {
             // Nothing clearly periodic; take the global minimum but only if it is decent.
             var best = minLag
             for (t in minLag..maxLag) if (diff[t] < diff[best]) best = t
@@ -77,6 +79,9 @@ class PitchDetector(
         val clarity = (1.0 - diff[chosen]).coerceIn(0.0, 1.0)
         return Pitch(sampleRate / refined, clarity)
     }
+
+    private fun isDip(t: Int): Boolean =
+        diff[t] <= diff[t - 1] && (t == maxLag || diff[t] < diff[t + 1])
 
     /**
      * Sub-sample refinement on the raw difference function: the cumulative-mean
@@ -100,6 +105,8 @@ class PitchDetector(
         const val MAX_HZ = 1200.0
         const val THRESHOLD = 0.15
         const val FALLBACK_THRESHOLD = 0.35
+        /** How much shallower than the deepest dip a shorter-lag dip may be and still win. */
+        const val OCTAVE_MARGIN = 0.04
         /** About -48 dBFS. */
         const val SILENCE_RMS = 0.004
         /** Long enough to average several cycles of the lowest string. */

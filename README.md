@@ -8,17 +8,18 @@ how many cents flat or sharp you are, and lights up the string it thinks you are
 - **Open it and play.** The big letter is the note, the meter runs from −50 to +50 cents,
   and the band under the meter fills in when you are within ±5 cents. The reading stays up
   for a second and a half after the string dies away.
-- **Strings** are shown along the bottom in physical order (for a ukulele that is G C E A,
-  with the re-entrant high G first). The highlighted one is the target. By default the
-  nearest string to what you play is chosen for you.
-- **Tap a string** to lock onto it and hear its reference pitch (a short plucked tone).
-  Tap the locked string again to go back to auto. The scroll **wheel** also walks through
-  the strings; a wheel **click** returns to auto.
+- By default it names **any note** you play (the nearest semitone) and outlines the string
+  along the bottom whose open note that is. Strings are in physical order (for a ukulele
+  G C E A, with the re-entrant high G first).
+- **Tap a string** to lock onto it (the box fills in) and hear its reference pitch, a short
+  plucked tone; the meter then measures against that string however far off you are. Tap
+  it again to unlock. The scroll **wheel** also walks through the strings; a wheel **click**
+  unlocks.
 - The **speaker** button sounds the current target string.
 - The **list** button picks the instrument and tuning, and nudges the A4 reference (440 Hz by
   default; 441–444 for orchestral pitch, 432 for the curious).
 
-Tunings: guitar standard, drop D, half step down, DADGAD, open G; ukulele standard
+Tunings (guitar standard is the default): guitar standard, drop D, half step down, DADGAD, open G; ukulele standard
 (high G), low G, D tuning (A D F♯ B), baritone (D G B E); and chromatic, which simply
 names the nearest note.
 
@@ -27,6 +28,9 @@ names the nearest note.
 Microphone PCM comes in through the SDK's `LightAudioCapture`. The engine low-passes it,
 decimates to about 16 kHz, and runs YIN (de Cheveigné & Kawahara) over an ~85 ms window
 with parabolic refinement of the chosen lag, then median-smooths the last five estimates.
+The lag is chosen as the shortest dip within a small margin of the deepest one rather than
+the first dip under a threshold: a phone mic rolls off a guitar's low fundamentals, and the
+strong second harmonic otherwise reads the A and E strings an octave up.
 That is pure Kotlin (`PitchDetector.kt`, `TunerEngine.kt`) with unit tests on synthetic
 plucks: every guitar and uke string is resolved to within a cent.
 

@@ -72,7 +72,7 @@ class TunerViewModel(
 
     val mic = MutableStateFlow(MicState.UNKNOWN)
     val error = MutableStateFlow<String?>(null)
-    val tuning = MutableStateFlow(Tunings.UKULELE_STANDARD)
+    val tuning = MutableStateFlow(Tunings.GUITAR_STANDARD)
     val a4Hz = MutableStateFlow(Notes.DEFAULT_A4_HZ.toInt())
     val lockedString = MutableStateFlow<Int?>(null)
     /** The last thing heard; kept on screen briefly after the note dies away. */
@@ -213,9 +213,7 @@ class TunerViewModel(
         engine.reset()
         // Re-aim the current reading at the new target immediately rather than at the next hop.
         reading.value?.let { r ->
-            val string = index ?: Tunings.nearestString(tuning.value, r.hz, a4Hz.value.toDouble())
-            val midi = if (string != null) tuning.value.strings[string] else Notes.nearestMidi(r.hz, a4Hz.value.toDouble())
-            reading.value = r.copy(midi = midi, string = string, cents = Notes.cents(r.hz, Notes.midiToHz(midi, a4Hz.value.toDouble())))
+            reading.value = TunerEngine.aim(tuning.value, index, r.hz, a4Hz.value.toDouble(), r.clarity)
         }
     }
 
@@ -471,7 +469,7 @@ private fun NoteReadout(reading: Reading?, tuning: Tuning) {
         )
         if (tuning.strings.isNotEmpty()) {
             LightText(
-                "Tap a string to lock it and hear it. Wheel: pick, click: auto.",
+                "Any note. Tap a string to lock it and hear it; tap again to unlock.",
                 LightTextVariant.Superfine,
                 lighten = true,
                 align = TextAlign.Center,
@@ -590,21 +588,28 @@ private fun StringRow(
         horizontalArrangement = Arrangement.spacedBy(0.5f.gridUnitsAsDp()),
     ) {
         tuning.strings.forEachIndexed { i, midi ->
-            val isTarget = i == target
-            val fill: Color = if (isTarget) colors.content else colors.background
-            val ink: Color = if (isTarget) colors.background else colors.content
+            // Locked: filled. Matching the note being played (auto): a heavy outline. Else faint.
+            val isLocked = i == locked
+            val isMatch = !isLocked && i == target
+            val fill: Color = if (isLocked) colors.content else colors.background
+            val ink: Color = if (isLocked) colors.background else colors.content
+            val border = when {
+                i == sounding -> colors.contentSecondary
+                isLocked || isMatch -> colors.content
+                else -> colors.contentSecondary
+            }
             Column(
                 Modifier
                     .weight(1f)
                     .background(fill)
-                    .border(1.dp, if (i == sounding) colors.contentSecondary else colors.content)
+                    .border(if (isMatch) 3.dp else 1.dp, border)
                     .lightClickable { onTap(i) }
                     .padding(vertical = 0.5f.gridUnitsAsDp()),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
                 LightText(Notes.name(midi), LightTextVariant.Subheading, color = ink)
                 LightText(
-                    (if (i == locked) "•" else "") + Notes.octave(midi),
+                    Notes.octave(midi).toString(),
                     LightTextVariant.Superfine,
                     monospace = true,
                     color = ink,
