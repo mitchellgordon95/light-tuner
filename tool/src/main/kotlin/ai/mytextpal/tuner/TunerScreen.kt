@@ -15,6 +15,8 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -361,35 +363,43 @@ class TunerScreen(private val sealedActivity: SealedLightActivity) :
             ) {
                 LightTopBar(center = LightTopBarCenter.Text(tuning.instrument.label.uppercase()))
 
-                Column(
+                // Centred when it fits; scrolls (instead of spilling over the string row) when it doesn't.
+                Box(
                     Modifier
                         .weight(1f)
                         .fillMaxWidth()
                         .padding(horizontal = 1f.gridUnitsAsDp()),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.Center,
+                    contentAlignment = Alignment.Center,
                 ) {
-                    when (mic) {
-                        MicState.NEEDS_PERMISSION -> {
-                            LightText("MICROPHONE ACCESS NEEDED", LightTextVariant.Copy, align = TextAlign.Center)
-                            LightText(
-                                "The tuner listens to your instrument. Nothing is recorded or sent anywhere.",
-                                LightTextVariant.Fine,
-                                lighten = true,
+                    Column(
+                        Modifier
+                            .fillMaxWidth()
+                            .verticalScroll(rememberScrollState()),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                    ) {
+                        when (mic) {
+                            MicState.NEEDS_PERMISSION -> {
+                                LightText("MICROPHONE ACCESS NEEDED", LightTextVariant.Copy, align = TextAlign.Center)
+                                LightText(
+                                    "The tuner listens to your instrument. Nothing is recorded or sent anywhere.",
+                                    LightTextVariant.Fine,
+                                    lighten = true,
+                                    align = TextAlign.Center,
+                                    modifier = Modifier.padding(top = 0.5f.gridUnitsAsDp()),
+                                )
+                            }
+                            MicState.FAILED -> LightText(
+                                (error ?: "Microphone failed").uppercase(),
+                                LightTextVariant.Copy,
                                 align = TextAlign.Center,
-                                modifier = Modifier.padding(top = 0.5f.gridUnitsAsDp()),
                             )
+                            else -> NoteReadout(reading, tuning)
                         }
-                        MicState.FAILED -> LightText(
-                            (error ?: "Microphone failed").uppercase(),
-                            LightTextVariant.Copy,
-                            align = TextAlign.Center,
-                        )
-                        else -> NoteReadout(reading, tuning)
                     }
                 }
 
-                if (tuning.strings.isNotEmpty()) {
+                // The string boxes only mean something once the mic is on; keep the permission prompt uncluttered.
+                if (tuning.strings.isNotEmpty() && mic != MicState.NEEDS_PERMISSION) {
                     StringRow(
                         tuning = tuning,
                         target = locked ?: reading?.string,
