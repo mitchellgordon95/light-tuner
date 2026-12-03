@@ -361,7 +361,13 @@ class TunerScreen(private val sealedActivity: SealedLightActivity) :
                     .fillMaxSize()
                     .background(LightThemeTokens.colors.background),
             ) {
-                LightTopBar(center = LightTopBarCenter.Text(tuning.instrument.label.uppercase()))
+                // Before the mic is allowed there is nothing to tune yet: plain title, no tuning details.
+                val needsPermission = mic == MicState.NEEDS_PERMISSION
+                LightTopBar(
+                    center = LightTopBarCenter.Text(
+                        if (needsPermission) "TUNER" else tuning.instrument.label.uppercase(),
+                    ),
+                )
 
                 // Centred when it fits; scrolls (instead of spilling over the string row) when it doesn't.
                 Box(
@@ -399,7 +405,7 @@ class TunerScreen(private val sealedActivity: SealedLightActivity) :
                 }
 
                 // The string boxes only mean something once the mic is on; keep the permission prompt uncluttered.
-                if (tuning.strings.isNotEmpty() && mic != MicState.NEEDS_PERMISSION) {
+                if (tuning.strings.isNotEmpty() && !needsPermission) {
                     StringRow(
                         tuning = tuning,
                         target = locked ?: reading?.string,
@@ -409,16 +415,18 @@ class TunerScreen(private val sealedActivity: SealedLightActivity) :
                     )
                 }
 
-                LightText(
-                    text = statusLine(mic, reading, tuning, locked, a4),
-                    variant = LightTextVariant.Superfine,
-                    lighten = true,
-                    monospace = true,
-                    align = TextAlign.Center,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(top = 0.5f.gridUnitsAsDp()),
-                )
+                if (!needsPermission) {
+                    LightText(
+                        text = statusLine(mic, reading, tuning, locked, a4),
+                        variant = LightTextVariant.Superfine,
+                        lighten = true,
+                        monospace = true,
+                        align = TextAlign.Center,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = 0.5f.gridUnitsAsDp()),
+                    )
+                }
 
                 LightBottomBar(
                     items = when (mic) {
@@ -452,7 +460,6 @@ class TunerScreen(private val sealedActivity: SealedLightActivity) :
 
 private fun statusLine(mic: MicState, reading: Reading?, tuning: Tuning, locked: Int?, a4: Int): String {
     val head = when {
-        mic == MicState.NEEDS_PERMISSION -> "NO MIC"
         reading != null -> "${"%.1f".format(reading.hz)} HZ"
         mic == MicState.LISTENING -> "LISTENING"
         else -> "STARTING MIC"
